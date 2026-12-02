@@ -1,96 +1,103 @@
 import OMAStatements.S_oeis_a288476
 import Mathlib
 
-open OMA.S_oeis_a288476
+-- A shorter proof, written independently of the proof that was merged first.
 
-/-- The scan consumes one of these three input blocks. -/
-private inductive Block where
-  | zeroZero
-  | zeroOne
-  | one
-  deriving DecidableEq
+namespace A288476Aux
 
-private def letters : Block → List Bool
-  | .zeroZero => [false,false]
-  | .zeroOne => [false,true]
-  | .one => [true]
+def W : ℕ → List Bool × List Bool × List Bool
+  | 0 => ([false, false], [false, true], [true])
+  | n + 1 => ((W n).2.1 ++ (W n).2.1, (W n).1 ++ ((W n).2.2 ++ (W n).2.2), (W n).2.1 ++ (W n).2.2)
 
-private def replaceBlock : Block → List Block
-  | .zeroZero => [.zeroOne,.zeroOne]
-  | .zeroOne => [.zeroZero,.one,.one]
-  | .one => [.zeroOne,.one]
+lemma Wa (n : ℕ) : (W (n + 1)).1 = (W n).2.1 ++ (W n).2.1 := rfl
+lemma Wb (n : ℕ) : (W (n + 1)).2.1 = (W n).1 ++ ((W n).2.2 ++ (W n).2.2) := rfl
+lemma Wi (n : ℕ) : (W (n + 1)).2.2 = (W n).2.1 ++ (W n).2.2 := rfl
 
-private def encode (bs : List Block) : List Bool := bs.flatMap letters
-private def advance (bs : List Block) : List Block := bs.flatMap replaceBlock
+open OMA.S_oeis_a288476 in
+lemma key (n : ℕ) : ∀ r : List Bool,
+    rewrite ((W n).1 ++ r) = (W (n + 1)).1 ++ rewrite r ∧
+    rewrite ((W n).2.1 ++ r) = (W (n + 1)).2.1 ++ rewrite r ∧
+    rewrite ((W n).2.2 ++ r) = (W (n + 1)).2.2 ++ rewrite r := by
+  induction n with
+  | zero =>
+    intro r
+    refine ⟨?_, ?_, ?_⟩
+    · show rewrite (false :: false :: r) = [false, true, false, true] ++ rewrite r
+      simp [rewrite]
+    · show rewrite (false :: true :: r) = [false, false, true, true] ++ rewrite r
+      simp [rewrite]
+    · show rewrite (true :: r) = [false, true, true] ++ rewrite r
+      simp [rewrite]
+  | succ n ih =>
+    intro r
+    have hA := fun r => (ih r).1
+    have hB := fun r => (ih r).2.1
+    have hI := fun r => (ih r).2.2
+    refine ⟨?_, ?_, ?_⟩
+    · rw [Wa n, Wa (n + 1)]
+      simp only [List.append_assoc, hB]
+    · rw [Wb n, Wb (n + 1)]
+      simp only [List.append_assoc, hA, hI]
+    · rw [Wi n, Wi (n + 1)]
+      simp only [List.append_assoc, hB, hI]
 
-private theorem rewrite_blocks (bs : List Block) :
-    rewrite (encode bs) = encode (advance bs) := by
-  induction bs with
-  | nil => rfl
-  | cons b bs ih =>
-    cases b <;>
-      simp only [encode,advance,List.flatMap_cons,letters,replaceBlock,List.cons_append,
-        List.nil_append,rewrite] at ih ⊢ <;>
-      rw [ih]
-
-private def blocks : ℕ → List Block
-  | 0 => [.zeroZero]
-  | n+1 => advance (blocks n)
-
-private theorem word_blocks (n : ℕ) : word n = encode (blocks n) := by
+open OMA.S_oeis_a288476 in
+lemma word_eq (n : ℕ) : word n = (W n).1 := by
   induction n with
   | zero => rfl
-  | succ n ih => rw [word,blocks,ih,rewrite_blocks]
+  | succ n ih =>
+    have h := (key n []).1
+    simp only [List.append_nil] at h
+    rw [show word (n + 1) = rewrite (word n) from rfl, ih, h]
+    simp [rewrite]
 
-private def tally (target : Block) : List Block → ℤ
-  | [] => 0
-  | b::bs => (if b=target then 1 else 0) + tally target bs
+def L : ℕ → ℤ × ℤ × ℤ
+  | 0 => (2, 2, 1)
+  | n + 1 => (2 * (L n).2.1, (L n).1 + 2 * (L n).2.2, (L n).2.1 + (L n).2.2)
 
-private def c0 (bs : List Block) : ℤ := tally .zeroZero bs
-private def c1 (bs : List Block) : ℤ := tally .zeroOne bs
-private def c2 (bs : List Block) : ℤ := tally .one bs
+lemma La (n : ℕ) : (L (n + 1)).1 = 2 * (L n).2.1 := rfl
+lemma Lb (n : ℕ) : (L (n + 1)).2.1 = (L n).1 + 2 * (L n).2.2 := rfl
+lemma Li (n : ℕ) : (L (n + 1)).2.2 = (L n).2.1 + (L n).2.2 := rfl
 
-private theorem advance_cons (b : Block) (bs : List Block) :
-    advance (b::bs) = replaceBlock b ++ advance bs := rfl
+lemma len_eq (n : ℕ) : (((W n).1.length : ℤ) = (L n).1) ∧ (((W n).2.1.length : ℤ) = (L n).2.1) ∧
+    (((W n).2.2.length : ℤ) = (L n).2.2) := by
+  induction n with
+  | zero => exact ⟨rfl, rfl, rfl⟩
+  | succ n ih =>
+    obtain ⟨h1, h2, h3⟩ := ih
+    refine ⟨?_, ?_, ?_⟩
+    · rw [Wa n, La n, List.length_append]
+      push_cast
+      rw [h2]
+      ring
+    · rw [Wb n, Lb n, List.length_append, List.length_append]
+      push_cast
+      rw [h1, h3]
+      ring
+    · rw [Wi n, Li n, List.length_append]
+      push_cast
+      rw [h2, h3]
 
-private theorem counts (bs : List Block) :
-    c0 (advance bs) = c1 bs ∧
-    c1 (advance bs) = 2*c0 bs+c2 bs ∧
-    c2 (advance bs) = 2*c1 bs+c2 bs := by
-  induction bs with
-  | nil => decide +kernel
-  | cons b bs ih =>
-    simp only [c0,c1,c2] at ih
-    cases b <;> simp [c0,c1,c2,advance_cons,replaceBlock,tally] <;> omega
+open OMA.S_oeis_a288476 in
+lemma ref_eq (n : ℕ) : (L n).1 = reference n ∧ (L (n + 1)).1 = reference (n + 1) ∧
+    (L (n + 2)).1 = reference (n + 2) := by
+  induction n with
+  | zero => exact ⟨rfl, rfl, rfl⟩
+  | succ n ih =>
+    obtain ⟨h0, h1, h2⟩ := ih
+    refine ⟨h1, h2, ?_⟩
+    have e : (L (n + 3)).1 = (L (n + 2)).1 + 4 * (L (n + 1)).1 - 2 * (L n).1 := by
+      simp only [La, Lb, Li]
+      ring
+    have r : reference (n + 3) = 1 * reference (n + 2) + 4 * reference (n + 1) - 2 * reference n := by
+      rw [reference]
+    show (L (n + 3)).1 = reference (n + 3)
+    rw [e, r, h0, h1, h2]
+    ring
 
-private theorem enc_length (bs : List Block) :
-    ((encode bs).length : ℤ) = 2*c0 bs + 2*c1 bs + c2 bs := by
-  induction bs with
-  | nil => decide +kernel
-  | cons b bs ih =>
-    have hsplit : (encode (b::bs)).length = (letters b).length + (encode bs).length := by
-      change (letters b ++ encode bs).length = _
-      rw [List.length_append]
-    rw [hsplit,Nat.cast_add,ih]
-    cases b <;> simp [letters,c0,c1,c2,tally] <;> omega
+end A288476Aux
 
-private theorem length_recurrence (n : ℕ) :
-    ((word (n+3)).length : ℤ) =
-      1*((word (n+2)).length : ℤ) + 4*((word (n+1)).length : ℤ) - 2*((word n).length : ℤ) := by
-  have h0 := counts (blocks n)
-  have h1 := counts (blocks (n+1))
-  have h2 := counts (blocks (n+2))
-  change c0 (blocks (n+1)) = _ ∧ c1 (blocks (n+1)) = _ ∧ c2 (blocks (n+1)) = _ at h0
-  change c0 (blocks (n+2)) = _ ∧ c1 (blocks (n+2)) = _ ∧ c2 (blocks (n+2)) = _ at h1
-  change c0 (blocks (n+3)) = _ ∧ c1 (blocks (n+3)) = _ ∧ c2 (blocks (n+3)) = _ at h2
-  simp only [word_blocks,enc_length]
-  linarith only [h0.1,h0.2.1,h0.2.2,h1.1,h1.2.1,h1.2.2,h2.1,h2.2.1,h2.2.2]
-
+open OMA.S_oeis_a288476 in
 theorem OMA.solution : type_of% @OMA.S_oeis_a288476.main := by
   intro n
-  induction n using Nat.strong_induction_on with
-  | h n ih =>
-    by_cases h : n < 3
-    · interval_cases n <;> decide +kernel
-    · obtain ⟨j,rfl⟩ : ∃ j, n=j+3 := ⟨n-3,by omega⟩
-      rw [length_recurrence,ih (j+2) (by omega),ih (j+1) (by omega),ih j (by omega),reference]
+  rw [A288476Aux.word_eq, (A288476Aux.len_eq n).1, (A288476Aux.ref_eq n).1]

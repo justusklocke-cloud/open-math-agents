@@ -1,156 +1,149 @@
 import OMAStatements.S_mo_253925
+import Mathlib
 
-/-! Original interval-envelope proof by @jared-jasinski (PR #12466).
-The slope and continuity helpers now apply Mathlib's concavity APIs directly;
-the interval-maximizer endpoint argument reuses the adjacent-slope inequality. -/
+-- A shorter proof, written independently of the proof that was merged first.
 
-namespace OMA.P_mo_253925
+namespace MO253925
 
-open OMA.S_mo_253925 Set
+open OMA.S_mo_253925
 
-private lemma slope_le_of_concave {G : ℝ → ℝ} (hG : ConcaveOn ℝ Set.univ G)
-    {u a v : ℝ} (hu : u < a) (hv : a < v) :
-    (G v - G a) / (v - a) ≤ (G a - G u) / (a - u) := by
-  exact hG.slope_anti_adjacent (mem_univ u) (mem_univ v) hu hv
+lemma slope3 (G : ℝ → ℝ) (hG : ConcaveOn ℝ Set.univ G) {a b c : ℝ} (hab : a < b) (hbc : b < c) :
+    (G c - G b) / (c - b) ≤ (G b - G a) / (b - a) :=
+  hG.slope_anti_adjacent (Set.mem_univ a) (Set.mem_univ c) hab hbc
 
-private lemma exists_supergradient_right {G : ℝ → ℝ} (hG : ConcaveOn ℝ Set.univ G) (a : ℝ) :
-    let s := sSup {r : ℝ | ∃ v : ℝ, a < v ∧ r = (G v - G a) / (v - a)}
-    (∀ y : ℝ, G y ≤ G a + s * (y - a)) ∧
-      (∀ v : ℝ, a < v → (G v - G a) / (v - a) ≤ s) := by
-  intro s
-  set S : Set ℝ := {r : ℝ | ∃ v : ℝ, a < v ∧ r = (G v - G a) / (v - a)}
-  have hne : S.Nonempty := ⟨(G (a + 1) - G a) / (a + 1 - a), a + 1, by linarith, rfl⟩
-  have hbdd : BddAbove S := by
-    refine ⟨(G a - G (a - 1)) / (a - (a - 1)), ?_⟩
-    rintro r ⟨v, hv, rfl⟩
-    exact slope_le_of_concave hG (by linarith) hv
-  have hright : ∀ v : ℝ, a < v → (G v - G a) / (v - a) ≤ s := by
-    intro v hv
-    exact le_csSup hbdd ⟨v, hv, rfl⟩
-  refine ⟨?_, hright⟩
-  intro y
-  rcases lt_trichotomy y a with hlt | rfl | hgt
-  · have hsle : s ≤ (G a - G y) / (a - y) := by
-      refine csSup_le hne ?_
-      rintro r ⟨v, hv, rfl⟩
-      exact slope_le_of_concave hG hlt hv
-    have hpos : 0 < a - y := sub_pos.mpr hlt
-    have hmul := mul_le_mul_of_nonneg_right hsle hpos.le
-    rw [div_mul_cancel₀ _ hpos.ne'] at hmul
+/-- slopes of chords to the right of `c` -/
+def slopesR (G : ℝ → ℝ) (c : ℝ) : Set ℝ := {s | ∃ y, c < y ∧ s = (G y - G c) / (y - c)}
+
+/-- slopes of chords to the left of `c` -/
+def slopesL (G : ℝ → ℝ) (c : ℝ) : Set ℝ := {s | ∃ z, z < c ∧ s = (G c - G z) / (c - z)}
+
+lemma mem_slopesR (G : ℝ → ℝ) (c s : ℝ) :
+    s ∈ slopesR G c ↔ ∃ y, c < y ∧ s = (G y - G c) / (y - c) := Iff.rfl
+
+lemma mem_slopesL (G : ℝ → ℝ) (c s : ℝ) :
+    s ∈ slopesL G c ↔ ∃ z, z < c ∧ s = (G c - G z) / (c - z) := Iff.rfl
+
+lemma supergrad_right (G : ℝ → ℝ) (hG : ConcaveOn ℝ Set.univ G) (c y0 : ℝ) (hy0 : c < y0)
+    (hG0 : G c < G y0) : ∃ h : ℝ, 0 < h ∧ ∀ y, G y ≤ G c + h * (y - c) := by
+  have hne : (slopesR G c).Nonempty := ⟨_, (mem_slopesR G c _).mpr ⟨y0, hy0, rfl⟩⟩
+  have hbd : BddAbove (slopesR G c) := by
+    refine ⟨(G c - G (c - 1)) / (c - (c - 1)), ?_⟩
+    intro s hs
+    obtain ⟨y, hy, rfl⟩ := (mem_slopesR G c s).mp hs
+    exact slope3 G hG (by linarith) hy
+  refine ⟨sSup (slopesR G c), ?_, ?_⟩
+  · have h1 : (G y0 - G c) / (y0 - c) ≤ sSup (slopesR G c) :=
+      le_csSup hbd ((mem_slopesR G c _).mpr ⟨y0, hy0, rfl⟩)
+    have h2 : 0 < (G y0 - G c) / (y0 - c) := div_pos (by linarith) (by linarith)
     linarith
-  · simp
-  · have hpos : 0 < y - a := sub_pos.mpr hgt
-    have hle := hright y hgt
-    have hmul := mul_le_mul_of_nonneg_right hle hpos.le
-    rw [div_mul_cancel₀ _ hpos.ne'] at hmul
+  · intro y
+    rcases lt_trichotomy y c with hlt | heq | hgt
+    · have h1 : sSup (slopesR G c) ≤ (G c - G y) / (c - y) := by
+        apply csSup_le hne
+        intro s hs
+        obtain ⟨y', hy', rfl⟩ := (mem_slopesR G c s).mp hs
+        exact slope3 G hG hlt hy'
+      have h2 : sSup (slopesR G c) * (c - y) ≤ G c - G y :=
+        (le_div_iff₀ (by linarith)).mp h1
+      linarith
+    · rw [heq]; simp
+    · have h1 : (G y - G c) / (y - c) ≤ sSup (slopesR G c) :=
+        le_csSup hbd ((mem_slopesR G c _).mpr ⟨y, hgt, rfl⟩)
+      have h2 : G y - G c ≤ sSup (slopesR G c) * (y - c) :=
+        (div_le_iff₀ (by linarith)).mp h1
+      linarith
+
+lemma supergrad_left (G : ℝ → ℝ) (hG : ConcaveOn ℝ Set.univ G) (c y0 : ℝ) (hy0 : y0 < c)
+    (hG0 : G c < G y0) : ∃ h : ℝ, h < 0 ∧ ∀ y, G y ≤ G c + h * (y - c) := by
+  have hne : (slopesL G c).Nonempty := ⟨_, (mem_slopesL G c _).mpr ⟨y0, hy0, rfl⟩⟩
+  have hbd : BddBelow (slopesL G c) := by
+    refine ⟨(G (c + 1) - G c) / (c + 1 - c), ?_⟩
+    intro s hs
+    obtain ⟨z, hz, rfl⟩ := (mem_slopesL G c s).mp hs
+    exact slope3 G hG hz (by linarith)
+  refine ⟨sInf (slopesL G c), ?_, ?_⟩
+  · have h1 : sInf (slopesL G c) ≤ (G c - G y0) / (c - y0) :=
+      csInf_le hbd ((mem_slopesL G c _).mpr ⟨y0, hy0, rfl⟩)
+    have h2 : (G c - G y0) / (c - y0) < 0 := div_neg_of_neg_of_pos (by linarith) (by linarith)
+    linarith
+  · intro y
+    rcases lt_trichotomy y c with hlt | heq | hgt
+    · have h1 : sInf (slopesL G c) ≤ (G c - G y) / (c - y) :=
+        csInf_le hbd ((mem_slopesL G c _).mpr ⟨y, hlt, rfl⟩)
+      have h2 : sInf (slopesL G c) * (c - y) ≤ G c - G y :=
+        (le_div_iff₀ (by linarith)).mp h1
+      linarith
+    · rw [heq]; simp
+    · have h1 : (G y - G c) / (y - c) ≤ sInf (slopesL G c) := by
+        apply le_csInf hne
+        intro s hs
+        obtain ⟨z, hz, rfl⟩ := (mem_slopesL G c s).mp hs
+        exact slope3 G hG hz hgt
+      have h2 : G y - G c ≤ sInf (slopesL G c) * (y - c) :=
+        (div_le_iff₀ (by linarith)).mp h1
+      linarith
+
+lemma bdd (G : ℝ → ℝ) (hG : ConcaveOn ℝ Set.univ G) (a b : ℝ) :
+    BddAbove (G '' Set.Icc a b) := by
+  refine ⟨G a + |G a - G (a - 1)| * (b - a), ?_⟩
+  rintro v ⟨z, ⟨hz1, hz2⟩, rfl⟩
+  rcases eq_or_lt_of_le hz1 with heq | hlt
+  · rw [← heq]
+    have h0 : 0 ≤ |G a - G (a - 1)| * (b - a) := mul_nonneg (abs_nonneg _) (by linarith)
+    linarith
+  · have h1 : (G z - G a) / (z - a) ≤ (G a - G (a - 1)) / (a - (a - 1)) :=
+      slope3 G hG (by linarith) hlt
+    have e : a - (a - 1) = 1 := by ring
+    rw [e, div_one] at h1
+    have h2 : G z - G a ≤ (G a - G (a - 1)) * (z - a) := (div_le_iff₀ (by linarith)).mp h1
+    have h3 : (G a - G (a - 1)) * (z - a) ≤ |G a - G (a - 1)| * (z - a) :=
+      mul_le_mul_of_nonneg_right (le_abs_self _) (by linarith)
+    have h4 : |G a - G (a - 1)| * (z - a) ≤ |G a - G (a - 1)| * (b - a) :=
+      mul_le_mul_of_nonneg_left (by linarith) (abs_nonneg _)
     linarith
 
-private lemma exists_supergradient_left {G : ℝ → ℝ} (hG : ConcaveOn ℝ Set.univ G) (a : ℝ) :
-    let s := sInf {r : ℝ | ∃ u : ℝ, u < a ∧ r = (G a - G u) / (a - u)}
-    (∀ y : ℝ, G y ≤ G a + s * (y - a)) ∧
-      (∀ u : ℝ, u < a → s ≤ (G a - G u) / (a - u)) := by
-  intro s
-  set S : Set ℝ := {r : ℝ | ∃ u : ℝ, u < a ∧ r = (G a - G u) / (a - u)}
-  have hne : S.Nonempty := ⟨(G a - G (a - 1)) / (a - (a - 1)), a - 1, by linarith, rfl⟩
-  have hbdd : BddBelow S := by
-    refine ⟨(G (a + 1) - G a) / (a + 1 - a), ?_⟩
-    rintro r ⟨u, hu, rfl⟩
-    exact slope_le_of_concave hG hu (by linarith)
-  have hleft : ∀ u : ℝ, u < a → s ≤ (G a - G u) / (a - u) := by
-    intro u hu
-    exact csInf_le hbdd ⟨u, hu, rfl⟩
-  refine ⟨?_, hleft⟩
-  intro y
-  rcases lt_trichotomy y a with hlt | rfl | hgt
-  · have hpos : 0 < a - y := sub_pos.mpr hlt
-    have hle := hleft y hlt
-    have hmul := mul_le_mul_of_nonneg_right hle hpos.le
-    rw [div_mul_cancel₀ _ hpos.ne'] at hmul
-    linarith
-  · simp
-  · have hsge : (G y - G a) / (y - a) ≤ s := by
-      refine le_csInf hne ?_
-      rintro r ⟨u, hu, rfl⟩
-      exact slope_le_of_concave hG hu hgt
-    have hpos : 0 < y - a := sub_pos.mpr hgt
-    have hmul := mul_le_mul_of_nonneg_right hsge hpos.le
-    rw [div_mul_cancel₀ _ hpos.ne'] at hmul
-    linarith
-
-private lemma concave_continuous {G : ℝ → ℝ} (hG : ConcaveOn ℝ Set.univ G) : Continuous G := by
-  exact continuousOn_univ.mp (hG.continuousOn isOpen_univ)
-
-private lemma geps_attained {G : ℝ → ℝ} (hG : ConcaveOn ℝ Set.univ G) {ε : ℝ} (hε : 0 ≤ ε)
-    (x : ℝ) :
-    ∃ xstar ∈ Set.Icc (x - ε) (x + ε),
-      Geps G ε x = G xstar ∧ ∀ z ∈ Set.Icc (x - ε) (x + ε), G z ≤ G xstar := by
-  have hne : (Set.Icc (x - ε) (x + ε)).Nonempty := ⟨x, by linarith, by linarith⟩
-  have hcont : ContinuousOn G (Set.Icc (x - ε) (x + ε)) := (concave_continuous hG).continuousOn
-  obtain ⟨xstar, hxstar_mem, hxstar_max⟩ := isCompact_Icc.exists_isMaxOn hne hcont
-  refine ⟨xstar, hxstar_mem, ?_, hxstar_max⟩
-  unfold Geps
-  apply le_antisymm
-  · refine csSup_le (hne.image G) ?_
-    rintro _ ⟨z, hz, rfl⟩
-    exact hxstar_max hz
-  · refine le_csSup ?_ ⟨xstar, hxstar_mem, rfl⟩
-    exact ⟨G xstar, fun _ ⟨z, hz, hzx⟩ => hzx ▸ hxstar_max hz⟩
-
-private lemma exists_h_at {G : ℝ → ℝ} (hG : ConcaveOn ℝ Set.univ G) {ε : ℝ} (hε : 0 ≤ ε)
-    (x : ℝ) :
+lemma exists_h (G : ℝ → ℝ) (ε : ℝ) (hG : ConcaveOn ℝ Set.univ G) (hε : 0 ≤ ε) (x : ℝ) :
     ∃ h : ℝ, ∀ y : ℝ, Geps G ε x + h * (y - x) - ε * |h| ≥ G y := by
-  obtain ⟨xstar, hxstar_mem, hGeps, hmax⟩ := geps_attained hG hε x
-  by_cases hglob : ∀ y : ℝ, G y ≤ G xstar
+  have hM : ∀ z ∈ Set.Icc (x - ε) (x + ε), G z ≤ Geps G ε x := by
+    intro z hz
+    exact le_csSup (bdd G hG _ _) (Set.mem_image_of_mem G hz)
+  by_cases hall : ∀ y, G y ≤ Geps G ε x
   · refine ⟨0, fun y => ?_⟩
-    rw [hGeps]
-    simpa using hglob y
-  · push Not at hglob
-    obtain ⟨y0, hy0⟩ := hglob
-    have hnotmem : y0 ∉ Set.Icc (x - ε) (x + ε) := fun hm => not_lt.mpr (hmax y0 hm) hy0
-    simp only [Set.mem_Icc, not_and_or, not_le] at hnotmem
-    rcases hnotmem with hy0_lt | hy0_gt
-    · -- y0 < x - ε, so xstar must be x - ε
-      have hxstar_eq : xstar = x - ε := by
-        by_contra hne
-        have hlt : x - ε < xstar := lt_of_le_of_ne hxstar_mem.1 (Ne.symm hne)
-        have he : G (x - ε) ≤ G xstar := hmax (x - ε) ⟨le_rfl, by linarith⟩
-        exact (not_lt_of_ge (div_nonneg (sub_nonneg.mpr he) (sub_pos.mpr hlt).le))
-          ((slope_le_of_concave hG hy0_lt hlt).trans_lt
-            (div_neg_of_neg_of_pos (sub_neg.mpr (he.trans_lt hy0)) (sub_pos.mpr hy0_lt)))
-      obtain ⟨hsup, hleft⟩ := exists_supergradient_left hG (x - ε)
-      set s := sInf {r : ℝ | ∃ u : ℝ, u < x - ε ∧ r = (G (x - ε) - G u) / (x - ε - u)}
-      have hs_neg : s < 0 := by
-        have hle := hleft y0 hy0_lt
-        have hnum : G (x - ε) - G y0 < 0 := by rw [← hxstar_eq]; linarith
-        have hden : 0 < x - ε - y0 := sub_pos.mpr hy0_lt
-        exact lt_of_le_of_lt hle (div_neg_of_neg_of_pos hnum hden)
-      refine ⟨s, fun y => ?_⟩
-      have hy := hsup y
-      rw [hGeps, hxstar_eq, abs_of_neg hs_neg]
+    have := hall y
+    simp
+    linarith
+  · obtain ⟨y0, hy0⟩ := not_forall.mp hall
+    have hy0' : Geps G ε x < G y0 := not_le.mp hy0
+    have hout : y0 < x - ε ∨ x + ε < y0 := by
+      by_contra hc
+      have h1 : x - ε ≤ y0 := by
+        by_contra h'
+        exact hc (Or.inl (not_le.mp h'))
+      have h2 : y0 ≤ x + ε := by
+        by_contra h'
+        exact hc (Or.inr (not_le.mp h'))
+      exact absurd (hM y0 ⟨h1, h2⟩) hy0
+    rcases hout with hlt | hgt
+    · have hc : G (x - ε) ≤ Geps G ε x := hM _ ⟨le_refl _, by linarith⟩
+      obtain ⟨h, hneg, hh⟩ := supergrad_left G hG (x - ε) y0 hlt (by linarith)
+      refine ⟨h, fun y => ?_⟩
+      have h1 := hh y
+      rw [abs_of_neg hneg]
+      have e : h * (y - (x - ε)) = h * (y - x) - ε * -h := by ring
+      rw [e] at h1
       linarith
-    · -- x + ε < y0, so xstar must be x + ε
-      have hxstar_eq : xstar = x + ε := by
-        by_contra hne
-        have hlt : xstar < x + ε := lt_of_le_of_ne hxstar_mem.2 hne
-        have he : G (x + ε) ≤ G xstar := hmax (x + ε) ⟨by linarith, le_rfl⟩
-        exact (not_lt_of_ge ((slope_le_of_concave hG hlt hy0_gt).trans
-          (div_nonpos_of_nonpos_of_nonneg (sub_nonpos.mpr he) (sub_pos.mpr hlt).le)))
-          (div_pos (sub_pos.mpr (he.trans_lt hy0)) (sub_pos.mpr hy0_gt))
-      obtain ⟨hsup, hright⟩ := exists_supergradient_right hG (x + ε)
-      set s := sSup {r : ℝ | ∃ v : ℝ, x + ε < v ∧ r = (G v - G (x + ε)) / (v - (x + ε))}
-      have hs_pos : 0 < s := by
-        have hge := hright y0 hy0_gt
-        have hnum : 0 < G y0 - G (x + ε) := by rw [← hxstar_eq]; linarith
-        have hden : 0 < y0 - (x + ε) := sub_pos.mpr hy0_gt
-        exact lt_of_lt_of_le (div_pos hnum hden) hge
-      refine ⟨s, fun y => ?_⟩
-      have hy := hsup y
-      rw [hGeps, hxstar_eq, abs_of_pos hs_pos]
+    · have hc : G (x + ε) ≤ Geps G ε x := hM _ ⟨by linarith, le_refl _⟩
+      obtain ⟨h, hpos, hh⟩ := supergrad_right G hG (x + ε) y0 hgt (by linarith)
+      refine ⟨h, fun y => ?_⟩
+      have h1 := hh y
+      rw [abs_of_pos hpos]
+      have e : h * (y - (x + ε)) = h * (y - x) - ε * h := by ring
+      rw [e] at h1
       linarith
 
-end OMA.P_mo_253925
+end MO253925
 
 theorem OMA.solution : type_of% @OMA.S_mo_253925.main := by
   intro G ε hG hε
-  choose h hh using fun x => OMA.P_mo_253925.exists_h_at hG hε x
+  choose h hh using MO253925.exists_h G ε hG hε
   exact ⟨h, hh⟩
